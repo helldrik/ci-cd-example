@@ -1,0 +1,28 @@
+{
+  "name": "cicd-nextjs-demo",
+  "version": "1.0.0",
+  "description": "A minimal Next.js CI/CD example for GitHub Actions, Docker and Coolify.",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "node scripts/start-standalone.mjs",
+    "test:unit": "node --test tests/unit/*.test.mjs",
+    "test:e2e": "playwright test",
+    "test:smoke": "playwright test --grep @smoke",
+    "test": "npm run test:unit"
+  },
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}

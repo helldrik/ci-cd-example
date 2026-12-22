@@ -1,0 +1,58 @@
+name: Post-deployment smoke tests
+
+on:
+  push:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+# Coolify deploys each branch on push. If pushes overlap, test the latest one.
+# This cancels old GitHub jobs; it does not cancel Coolify deployments or block merges.
+concurrency:
+  group: post-deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Verify the deployed commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BASE_URL: ${{ github.ref_name == 'main' && vars.PROD_URL || github.ref_name == 'dev' && vars.DEV_URL || '' }}
+      EXPECTED_SHA: ${{ github.sha }}
+    steps:
+      - name: Check that the selected deployment URL is configured
+        run: |
+          if [ -z "$BASE_URL" ]; then
+            echo '::error::Set DEV_URL and PROD_URL repository variables before enabling post-deployment checks.'
+            exit 1
+          fi
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Wait for the deployed version, not just HTTP 200
+        run: node scripts/wait-for-deployment.mjs
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:smoke
+      - name: Recheck deployed version after tests
+        run: |
+          node --input-type=module -e 'const r = await fetch(new URL("/api/health", process.env.BASE_URL), {cache:"no-store",signal:AbortSignal.timeout(10000)}); if (!r.ok || (await r.json()).commit !== process.env.EXPECTED_SHA) throw new Error("Deployed commit changed during smoke tests")'
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: ${{ github.ref_name }}-smoke-report
+          path: playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Notify Discord on failure (optional)
+        if: failure()
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$DISCORD_WEBHOOK" ]; then exit 0; fi
+          node --input-type=module -e 'const response = await fetch(process.env.DISCORD_WEBHOOK, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({content:`Deployment smoke tests failed for ${process.env.GITHUB_REF_NAME}: ${process.env.RUN_URL}`, allowed_mentions:{parse:[]}}), signal:AbortSignal.timeout(10000)}); if(!response.ok) throw new Error(`Discord notification failed (${response.status})`)'
